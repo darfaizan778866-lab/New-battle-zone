@@ -1,0 +1,301 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny everything not explicitly allowed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'darfaizan778866@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['userId', 'displayName', 'email', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt']) &&
+             data.keys().hasOnly(['uid', 'email', 'grantedAt']) &&
+             data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.grantedAt is timestamp && data.grantedAt <= request.time;
+    }
+
+    function isValidCafeConfig(data) {
+      return data.keys().hasAll([
+               'cafeName', 'ps5HourlyRate', 'pcHourlyRate', 'g29HourlyRate', 'vrHourlyRate',
+               'tekkenPackPrice', 'tekkenCoinsPerPack', 'boardGamePrice',
+               'upiId', 'upiPayeeName', 'googleMapsReviewUrl', 'cafeMenuEnabled', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'cafeName', 'ps5HourlyRate', 'pcHourlyRate', 'g29HourlyRate', 'vrHourlyRate',
+               'tekkenPackPrice', 'tekkenCoinsPerPack', 'boardGamePrice',
+               'upiId', 'upiPayeeName', 'gpayQrBase64', 'paytmQrBase64',
+               'googleMapsReviewUrl', 'cafeMenuEnabled', 'ownerPin', 'updatedAt'
+             ]) &&
+             data.cafeName is string && data.cafeName.size() >= 1 && data.cafeName.size() <= 80 &&
+             data.ps5HourlyRate is int && data.ps5HourlyRate >= 10 && data.ps5HourlyRate <= 10000 &&
+             data.pcHourlyRate is int && data.pcHourlyRate >= 10 && data.pcHourlyRate <= 10000 &&
+             data.g29HourlyRate is int && data.g29HourlyRate >= 10 && data.g29HourlyRate <= 10000 &&
+             data.vrHourlyRate is int && data.vrHourlyRate >= 10 && data.vrHourlyRate <= 10000 &&
+             data.tekkenPackPrice is int && data.tekkenPackPrice >= 1 && data.tekkenPackPrice <= 1000 &&
+             data.tekkenCoinsPerPack is int && data.tekkenCoinsPerPack >= 1 && data.tekkenCoinsPerPack <= 100 &&
+             data.boardGamePrice is int && data.boardGamePrice >= 1 && data.boardGamePrice <= 1000 &&
+             data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 120 &&
+             data.upiPayeeName is string && data.upiPayeeName.size() >= 1 && data.upiPayeeName.size() <= 80 &&
+             (!('gpayQrBase64' in data) || (data.gpayQrBase64 is string && data.gpayQrBase64.size() <= 350000)) &&
+             (!('paytmQrBase64' in data) || (data.paytmQrBase64 is string && data.paytmQrBase64.size() <= 350000)) &&
+             data.googleMapsReviewUrl is string && data.googleMapsReviewUrl.size() <= 500 &&
+             data.cafeMenuEnabled is bool &&
+             (!('ownerPin' in data) || (data.ownerPin is string && data.ownerPin.size() >= 4 && data.ownerPin.size() <= 8)) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStation(data) {
+      return data.keys().hasAll([
+               'stationCode', 'name', 'category', 'status', 'activeListing',
+               'sessionEndEpochMs', 'sortOrder', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'stationCode', 'name', 'category', 'status', 'activeListing',
+               'currentBookingId', 'currentPlayerAlias', 'sessionEndEpochMs', 'sortOrder', 'updatedAt'
+             ]) &&
+             data.stationCode is string && data.stationCode.size() >= 1 && data.stationCode.size() <= 24 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 64 &&
+             data.category in ['PS5', 'PC', 'RACING_SIM', 'VR'] &&
+             data.status in ['AVAILABLE', 'OCCUPIED', 'MAINTENANCE'] &&
+             data.activeListing is bool &&
+             (!('currentBookingId' in data) || (data.currentBookingId is string && data.currentBookingId.size() <= 128)) &&
+             (!('currentPlayerAlias' in data) || (data.currentPlayerAlias is string && data.currentPlayerAlias.size() <= 40)) &&
+             data.sessionEndEpochMs is int && data.sessionEndEpochMs >= 0 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+               'userId', 'customerName', 'customerEmail', 'stationId', 'stationLabel', 'category',
+               'slotDate', 'slotTimeLabel', 'durationHours', 'quantity', 'totalAmountInr',
+               'paymentMethod', 'paymentStatus', 'utrReference', 'bookingStatus',
+               'sessionStartEpochMs', 'sessionEndEpochMs', 'notes', 'reviewPromptShown',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'customerName', 'customerEmail', 'stationId', 'stationLabel', 'category',
+               'slotDate', 'slotTimeLabel', 'durationHours', 'quantity', 'totalAmountInr',
+               'paymentMethod', 'paymentStatus', 'utrReference', 'bookingStatus',
+               'sessionStartEpochMs', 'sessionEndEpochMs', 'notes', 'reviewPromptShown',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+             data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 120 &&
+             data.stationId is string && data.stationId.size() >= 1 && data.stationId.size() <= 64 &&
+             data.stationLabel is string && data.stationLabel.size() >= 1 && data.stationLabel.size() <= 80 &&
+             data.category in ['PS5', 'PC', 'RACING_SIM', 'VR', 'ARCADE', 'BOARD_GAME'] &&
+             data.slotDate is string && data.slotDate.size() >= 1 && data.slotDate.size() <= 20 &&
+             data.slotTimeLabel is string && data.slotTimeLabel.size() >= 1 && data.slotTimeLabel.size() <= 60 &&
+             data.durationHours is int && data.durationHours >= 0 && data.durationHours <= 12 &&
+             data.quantity is int && data.quantity >= 1 && data.quantity <= 100 &&
+             data.totalAmountInr is int && data.totalAmountInr >= 0 && data.totalAmountInr <= 100000 &&
+             data.paymentMethod in ['GPAY', 'PAYTM', 'UPI_DIRECT', 'CASH'] &&
+             data.paymentStatus in ['PENDING_PAYMENT', 'PENDING_VERIFICATION', 'APPROVED', 'REJECTED'] &&
+             data.utrReference is string && data.utrReference.size() <= 64 &&
+             data.bookingStatus in ['PENDING', 'ACTIVE', 'COMPLETED', 'CANCELLED'] &&
+             data.sessionStartEpochMs is int && data.sessionStartEpochMs >= 0 &&
+             data.sessionEndEpochMs is int && data.sessionEndEpochMs >= 0 &&
+             data.notes is string && data.notes.size() <= 200 &&
+             data.reviewPromptShown is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+               'loggedByUid', 'category', 'itemTitle', 'units', 'amountInr',
+               'paymentMethod', 'note', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'loggedByUid', 'category', 'itemTitle', 'units', 'amountInr',
+               'paymentMethod', 'note', 'createdAt'
+             ]) &&
+             data.loggedByUid is string && data.loggedByUid.size() >= 1 && data.loggedByUid.size() <= 128 &&
+             data.category in ['ARCADE', 'BOARD_GAME', 'PS5', 'PC', 'RACING_SIM', 'VR'] &&
+             data.itemTitle is string && data.itemTitle.size() >= 1 && data.itemTitle.size() <= 80 &&
+             data.units is int && data.units >= 1 && data.units <= 500 &&
+             data.amountInr is int && data.amountInr >= 1 && data.amountInr <= 50000 &&
+             data.paymentMethod in ['CASH', 'GPAY', 'PAYTM', 'UPI_DIRECT'] &&
+             data.note is string && data.note.size() <= 160 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- COLLECTIONS ---
+
+    // 1. User Profiles (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. Admin Registry (Trusted server/admin-managed role check)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(adminUid) &&
+                       isValidAdminRecord(incoming()) &&
+                       incoming().uid == adminUid &&
+                       isAdmin();
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(adminUid) && isAdmin();
+    }
+
+    // 3. Cafe Config (Singleton document 'main'; read-only for customers, writable by admin)
+    match /cafe_config/{configId} {
+      allow get: if isSignedIn() && configId == 'main';
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       configId == 'main' &&
+                       isValidCafeConfig(incoming()) &&
+                       isAdmin();
+      allow update: if isSignedIn() &&
+                       configId == 'main' &&
+                       isValidCafeConfig(incoming()) &&
+                       isAdmin();
+      allow delete: if false;
+    }
+
+    // 4. Gaming Stations (Real-time non-PII hardware status)
+    match /stations/{stationId} {
+      allow get: if isSignedIn() && isValidId(stationId) && (existing().activeListing == true || isAdmin());
+      allow list: if isSignedIn() && (existing().activeListing == true || isAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(stationId) &&
+                       isValidStation(incoming()) &&
+                       isAdmin();
+      allow update: if isSignedIn() &&
+                       isValidId(stationId) &&
+                       isValidStation(incoming()) &&
+                       isAdmin();
+      allow delete: if false;
+    }
+
+    // 5. Bookings (Customer PII isolated to owner or admin; action-based updates & terminal state lock)
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(bookingId) &&
+                       isValidBooking(incoming()) && (
+                         (
+                           incoming().userId == request.auth.uid &&
+                           incoming().paymentStatus in ['PENDING_PAYMENT', 'PENDING_VERIFICATION'] &&
+                           incoming().bookingStatus == 'PENDING'
+                         ) ||
+                         isAdmin()
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(bookingId) &&
+                       isValidBooking(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Tier 1: Admin full operational control
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'paymentStatus', 'bookingStatus', 'utrReference', 'paymentMethod',
+                             'sessionStartEpochMs', 'sessionEndEpochMs', 'totalAmountInr',
+                             'notes', 'reviewPromptShown', 'updatedAt'
+                           ])
+                         ) ||
+                         // Tier 2 Action A: Customer submits UPI UTR payment reference while not terminal
+                         (
+                           existing().userId == request.auth.uid &&
+                           existing().bookingStatus != 'COMPLETED' &&
+                           existing().bookingStatus != 'CANCELLED' &&
+                           existing().paymentStatus in ['PENDING_PAYMENT', 'PENDING_VERIFICATION'] &&
+                           incoming().paymentStatus == 'PENDING_VERIFICATION' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'paymentMethod', 'utrReference', 'paymentStatus', 'updatedAt'
+                           ])
+                         ) ||
+                         // Tier 2 Action B: Customer cancels own pending booking
+                         (
+                           existing().userId == request.auth.uid &&
+                           existing().bookingStatus == 'PENDING' &&
+                           incoming().bookingStatus == 'CANCELLED' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['bookingStatus', 'updatedAt'])
+                         ) ||
+                         // Tier 2 Action C: Customer acknowledges post-completion Google review prompt
+                         (
+                           existing().userId == request.auth.uid &&
+                           existing().bookingStatus == 'COMPLETED' &&
+                           existing().reviewPromptShown == false &&
+                           incoming().reviewPromptShown == true &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['reviewPromptShown', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isSignedIn() && isValidId(bookingId) && isAdmin();
+    }
+
+    // 6. Activity Logs (Admin-only walk-in coin & board game revenue ledger)
+    match /activity_logs/{logId} {
+      allow get, list: if isSignedIn() && isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       isValidActivityLog(incoming()) &&
+                       incoming().loggedByUid == request.auth.uid &&
+                       isAdmin();
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(logId) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Battlezone9t</string>
+    <string name="tagline">Next-Gen Gaming Arena &amp; Lounge</string>
+    <string name="sign_in_google">Continue with Google</string>
+    <string name="owner_portal_login">Owner / Admin Google Sign-In</string>
+    <string name="rate_us_google_maps">Rate Us on Google Maps</string>
+    <string name="cafe_menu_coming_soon">Fuel Station Coming Soon</string>
+</resources>
